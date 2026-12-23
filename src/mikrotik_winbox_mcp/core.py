@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 from contextlib import ExitStack
 from contextvars import ContextVar
@@ -15,6 +16,41 @@ from .routers import manager
 from . import safe_mode as safety
 
 _request = ContextVar('router_request', default=None)
+
+_IMMUTABLE_TABLES = (
+    "/ip/firewall/filter",
+    "/ip/firewall/nat",
+    "/ip/firewall/mangle",
+    "/ip/firewall/raw",
+    "/ipv6/firewall/filter",
+    "/ipv6/firewall/nat",
+    "/ipv6/firewall/mangle",
+    "/ipv6/firewall/raw",
+)
+
+
+def immutable_core_enabled() -> bool:
+    value = os.getenv("MIKROTIK_IMMUTABLE_CORE", "false").strip().lower()
+    if value not in ("true", "false", "1", "0"):
+        raise ValueError("MIKROTIK_IMMUTABLE_CORE must be true or false")
+    return value in ("true", "1")
+
+
+def check_immutable_core(name: str, options: dict[str, Any]) -> None:
+    """Block mutations to firewall filter/nat/mangle/raw when MIKROTIK_IMMUTABLE_CORE=true."""
+    if not immutable_core_enabled():
+        return
+    if name.startswith("port_forward_") and name != "port_forward_list":
+        raise ToolError("MIKROTIK_IMMUTABLE_CORE: NAT port-forward mutations are blocked.")
+    if name in ("run_command", "vulnerability_fix"):
+        raise ToolError(f"MIKROTIK_IMMUTABLE_CORE: {name} is blocked while Immutable Core is active.")
+    if name.startswith("menu_"):
+        raw_path = str(options.get("path", "")).strip().rstrip("/")
+        path = raw_path if raw_path.startswith("/") else "/" + raw_path
+        if any(path == t or path.startswith(t + "/") for t in _IMMUTABLE_TABLES):
+            raise ToolError(
+                f"MIKROTIK_IMMUTABLE_CORE: mutations to {path} are blocked (use /ip/firewall/address-list)."
+            )
 
 # Unknown exports require confirmation by default. run_command has its own CLI policy.
 _READ_ONLY = frozenset('''
@@ -70,6 +106,8 @@ class RouterServer(MCPServer):
                 write = name not in _READ_ONLY and not preview
                 if name == 'run_command':
                     write = options.get('allow_changes', False)
+                if write:
+                    check_immutable_core(name, options)
                 if _request.get() is not None:
                     return fn(*pos, **options)
                 # Acquire a lease lazily: validation and dry runs need no connection.
@@ -154,14 +192,16 @@ _CLI_ERROR = re.compile(
 
 
 def run(command: str, timeout: float | None = None) -> str:
+    from .redact import redact_secrets
+
     try:
         output = get_session().run(command, timeout=timeout)
         error = _CLI_ERROR.search(output)
         if error:
-            raise ToolError('RouterOS: ' + error.group().strip()[:240])
-        return output
+            raise ToolError('RouterOS: ' + redact_secrets(error.group().strip()[:240]))
+        return redact_secrets(output)
     except WinboxError as exc:
-        raise ToolError(str(exc)) from exc
+        raise ToolError(redact_secrets(str(exc))) from exc
 
 
 def multi(commands: Iterable[tuple[str, str]], timeout: float = 30.0) -> str:

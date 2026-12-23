@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import re
 from typing import Literal
 
@@ -213,8 +214,10 @@ def set_dns_servers(
     if not cleaned:
         raise ToolError("servers must contain at least one DNS server")
     for s in cleaned:
-        if any(ch in s for ch in "\r\n; \t"):
-            raise ToolError(f"Invalid DNS server: {s!r}")
+        try:
+            ipaddress.ip_address(s)
+        except ValueError:
+            raise ToolError(f"Invalid DNS server IP address: {s!r}") from None
     command = f"/ip/dns/set servers={','.join(cleaned)}"
     if allow_remote_requests is not None:
         command += f" allow-remote-requests={'yes' if allow_remote_requests else 'no'}"
@@ -224,7 +227,7 @@ def set_dns_servers(
 @server.tool()
 def wireguard_info() -> str:
     """Show WireGuard interfaces and peers with details."""
-    return multi(
+    return multi_optional(
         [
             ("Interfaces", "/interface/wireguard/print detail without-paging"),
             ("Peers", "/interface/wireguard/peers/print detail without-paging"),

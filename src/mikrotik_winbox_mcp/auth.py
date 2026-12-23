@@ -58,7 +58,38 @@ def _backend():
     raise RuntimeError('Unsupported credential store')
 
 
+def read_1password_ref(ref: str) -> str:
+    """Resolve a 1Password secret reference (op://vault/item/field) via the op CLI."""
+    ref = ref.strip()
+    if not ref.startswith('op://') or any(c in ref for c in '\r\n\x00') or len(ref) > 512:
+        raise ToolError('Invalid 1Password reference; expected op://vault/item/field.')
+    op_bin = shutil.which('op')
+    if not op_bin:
+        raise ToolError('1Password CLI (op) is not installed or not in PATH.')
+    env = {k: v for k, v in os.environ.items() if not k.startswith('MIKROTIK_')}
+    try:
+        result = subprocess.run(
+            [op_bin, 'read', ref],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=True,
+        )
+        password = result.stdout.decode('utf-8').rstrip('\r\n')
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        raise ToolError('1Password read failed or timed out. Verify op session and reference.') from None
+    if not password or any(c in password for c in '\r\n\x00'):
+        raise ToolError('1Password returned an empty or invalid secret.')
+    return password
+
+
 def credential(endpoint: Endpoint, operation: str, password: str | None = None):
+    if operation == 'get':
+        op_ref = os.getenv('MIKROTIK_OP_REF', '').strip()
+        if op_ref:
+            return read_1password_ref(op_ref)
     try:
         store = _backend()
         args = (endpoint.service, endpoint.username)
