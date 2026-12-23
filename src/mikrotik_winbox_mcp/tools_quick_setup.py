@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ipaddress
+
 from mcp.server.mcpserver.exceptions import ToolError
 
 from .core import attrs_to_args, find_where, multi_optional, ros_value, run, server
@@ -44,6 +46,10 @@ def set_wan_dhcp(
         raise ToolError("interface must not be empty")
     selector = f"interface={ros_value(interface)}"
     existing = run(f"/ip/dhcp-client/print detail without-paging where {selector}")
+    has_existing = any(
+        line.strip() and not line.lstrip().startswith(("Flags:", "Columns:"))
+        for line in existing.splitlines()
+    )
     attrs = {
         "interface": interface,
         "add-default-route": add_default_route,
@@ -53,7 +59,7 @@ def set_wan_dhcp(
     if default_route_distance is not None:
         attrs["default-route-distance"] = int(default_route_distance)
     args = attrs_to_args(attrs)
-    if existing.strip():
+    if has_existing:
         return run(f"/ip/dhcp-client/set {find_where(selector)} {args}") or "DHCP client updated."
     return run(f"/ip/dhcp-client/add {args}") or "DHCP client added."
 
@@ -126,4 +132,9 @@ def set_dns_servers(servers: list[str]) -> str:
     cleaned = [s.strip() for s in servers if s.strip()]
     if not cleaned:
         return "No DNS servers provided."
+    for s in cleaned:
+        try:
+            ipaddress.ip_address(s)
+        except ValueError:
+            raise ToolError(f"Invalid DNS server IP address: {s!r}") from None
     return run(f"/ip/dns/set servers={','.join(cleaned)}") or f"DNS servers set to {', '.join(cleaned)}."

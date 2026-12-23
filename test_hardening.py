@@ -104,6 +104,67 @@ class HardeningTests(unittest.TestCase):
             # address-list mutations stay allowed
             check_immutable_core("menu_add", {"path": "/ip/firewall/address-list"})
 
+    def test_file_download_redacts_secrets(self):
+        from mikrotik_winbox_mcp import tools_files
+
+        fake_client = unittest.mock.MagicMock()
+        fake_client.__enter__.return_value = fake_client
+        fake_client.download.return_value = b'add name=alice password=topsecret comment="ok"\n'
+        with patch.object(tools_files, "_file_client", return_value=fake_client):
+            out = tools_files.file_download("export.rsc")
+        self.assertNotIn("topsecret", out)
+        self.assertIn("password=[REDACTED]", out)
+
+    def test_file_upload_overwrite_uses_temp_file(self):
+        from mikrotik_winbox_mcp import tools_files
+
+        events = []
+        fake_client = unittest.mock.MagicMock()
+        fake_client.__enter__.return_value = fake_client
+        fake_client.upload.side_effect = lambda p, d: events.append(("upload", p)) or len(d)
+        fake_client.delete.side_effect = lambda p: events.append(("delete", p))
+        fake_client.rename.side_effect = lambda old, new: events.append(("rename", old, new))
+        with patch.object(tools_files, "_file_client", return_value=fake_client):
+            tools_files.file_upload("cfg.rsc", "hello", overwrite=True, confirm=True)
+        self.assertEqual(
+            events,
+            [("upload", "cfg.rsc.mcp_tmp"), ("delete", "cfg.rsc"), ("rename", "cfg.rsc.mcp_tmp", "cfg.rsc")],
+        )
+
+    def test_quick_setup_validates_dns_and_flags(self):
+        from mikrotik_winbox_mcp import tools_quick_setup
+
+        with self.assertRaises(ToolError):
+            tools_quick_setup.set_dns_servers(["bad-dns"])
+        seen = []
+        with patch.object(
+            tools_quick_setup,
+            "run",
+            side_effect=lambda cmd: seen.append(cmd) or ("Flags: D - dynamic\n" if "print" in cmd else ""),
+        ):
+            tools_quick_setup.set_wan_dhcp("ether1", confirm=True)
+        self.assertTrue(any(c.startswith("/ip/dhcp-client/add ") for c in seen))
+
+    def test_lte_at_chat_and_esim_add_hardening(self):
+        from mikrotik_winbox_mcp import tools_lte
+
+        with self.assertRaises(ToolError):
+            tools_lte.lte_at_chat("lte1", "AT\r\n+RESET", confirm=True)
+        seen = []
+        with patch.object(tools_lte, "run", side_effect=lambda cmd, timeout=60.0: seen.append(cmd) or cmd):
+            out = tools_lte.lte_esim_add("e1", activation_code="LPA:1$example.org$secretcode", confirm=True)
+        self.assertIn(r"LPA:1\$example.org\$secretcode", seen[0])
+        self.assertNotIn("secretcode", out)
+
+    def test_immutable_core_startup_validation(self):
+        from mikrotik_winbox_mcp.server import main, server
+
+        with patch.dict("os.environ", {"MIKROTIK_IMMUTABLE_CORE": "maybe"}, clear=True):
+            with patch.object(server, "run") as serve:
+                with self.assertRaisesRegex(SystemExit, "MIKROTIK_IMMUTABLE_CORE"):
+                    main()
+                serve.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

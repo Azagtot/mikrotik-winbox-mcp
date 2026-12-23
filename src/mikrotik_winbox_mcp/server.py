@@ -28,9 +28,11 @@ server.register_groups()
 
 def main() -> None:
     try:
+        from .core import immutable_core_enabled
         from .safe_mode import required
         required()
         read_only_setting()
+        immutable_core_enabled()
         manager.startup()
     except (ToolError, WinboxError, ValueError) as exc:
         raise SystemExit(f'Invalid WinBox configuration: {exc}') from None

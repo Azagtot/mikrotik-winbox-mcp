@@ -8,6 +8,7 @@ from typing import Literal
 from mcp.server.mcpserver.exceptions import ToolError
 
 from .core import get_session, require_confirm, server
+from .redact import redact_secrets
 from .vendor.winbox_file_client import WinboxFileClient, WinboxFileError
 
 
@@ -77,11 +78,11 @@ def file_download(
         return base64.b64encode(data).decode("ascii")
     if encoding == "text":
         try:
-            return data.decode("utf-8")
+            return redact_secrets(data.decode("utf-8"))
         except UnicodeDecodeError as exc:
             raise ToolError("File is not valid UTF-8; use encoding='base64'.") from exc
     try:
-        return data.decode("utf-8")
+        return redact_secrets(data.decode("utf-8"))
     except UnicodeDecodeError:
         return f"[binary file, {len(data)} bytes, base64]\n" + base64.b64encode(data).decode("ascii")
 
@@ -107,11 +108,22 @@ def file_upload(
     try:
         with _file_client() as client:
             if overwrite:
+                tmp_path = f"{path}.mcp_tmp"
+                uploaded = client.upload(tmp_path, data)
                 try:
                     client.delete(path)
                 except Exception:
                     pass
-            uploaded = client.upload(path, data)
+                try:
+                    client.rename(tmp_path, path)
+                except Exception:
+                    try:
+                        client.delete(tmp_path)
+                    except Exception:
+                        pass
+                    raise
+            else:
+                uploaded = client.upload(path, data)
     except WinboxFileError as exc:
         raise ToolError(f"WinBox file error: {exc}") from exc
     except Exception as exc:

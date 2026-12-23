@@ -134,16 +134,25 @@ def set_identity(name: str) -> str:
 
 @server.tool()
 def set_admin_password(
-    new_password: str,
+    new_password: str | None = None,
     username: str = "admin",
     confirm: bool = False,
 ) -> str:
-    """Change a RouterOS user's password. Requires confirm=true."""
-    if not new_password:
-        raise ToolError("new_password must not be empty")
+    """Change a RouterOS user's password. Omit new_password to prompt locally. Requires confirm=true."""
     if not username.strip():
         raise ToolError("username must not be empty")
     require_confirm(confirm, f"change the password for user '{username}'")
+    if new_password is None:
+        from .auth import Endpoint, prompt
+        from .core import get_session
+
+        session = get_session()
+        new_password = prompt(
+            Endpoint(session.host, session.port, username.strip(), session.interface),
+            remember=False,
+        )
+    elif not new_password:
+        raise ToolError("new_password must not be empty")
     out = run(
         f"/user/set {find_where(f'name={ros_value(username)}')} "
         f"password={ros_value(new_password)}"

@@ -254,7 +254,10 @@ class WinboxSession:
                         pager_sent += 1
                         client.send_terminal_input(b"q")
                 if marker_re.search(text):
-                    return _clean_output(bytes(buf), command_lines, marker)
+                    output = _clean_output(bytes(buf), command_lines, marker)
+                    if pager_sent:
+                        output += "\n[output truncated by RouterOS pager]"
+                    return output
         partial = _clean_output(bytes(buf), command_lines, marker)
         raise WinboxCommandTimeout(
             f"Command timed out after {timeout:g}s.\n{partial}".rstrip()

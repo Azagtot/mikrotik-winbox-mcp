@@ -4,7 +4,7 @@ from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from .core import attrs_to_args, find_where, multi, name_where, require_confirm, ros_value, run, server
+from .core import attrs_to_args, find_where, multi_optional, name_where, require_confirm, ros_value, run, server
 
 
 @server.tool()
@@ -34,7 +34,7 @@ def lte_esim_provision(
 @server.tool()
 def lte_overview() -> str:
     """Show LTE interfaces, settings, monitoring details, and eSIM profiles."""
-    return multi(
+    return multi_optional(
         [
             ("LTE interfaces", "/interface/lte/print detail without-paging"),
             ("eSIM profiles", "/interface/lte/esim/print detail without-paging"),
@@ -69,6 +69,8 @@ def lte_at_chat(interface: str, command: str) -> str:
     command = command.strip()
     if not interface or not command:
         raise ToolError("interface and command must not be empty")
+    if not interface.isprintable() or not command.isprintable():
+        raise ToolError("Control characters are not allowed in AT chat input")
     return run(
         f"/interface/lte/at-chat {ros_value(interface)} input={ros_value(command)}",
         timeout=20.0,
@@ -98,7 +100,11 @@ def lte_esim_add(
         attrs["activation-code"] = activation_code
     if confirmation_code is not None:
         attrs["confirmation-code"] = confirmation_code
-    return (
-        run(f"/interface/lte/esim/add {attrs_to_args(attrs)}", timeout=60.0)
-        or "eSIM profile added."
-    )
+    if any(not str(v).isprintable() for v in attrs.values() if v is not None):
+        raise ToolError("Invalid control character in eSIM input")
+    args = attrs_to_args(attrs).replace("$", r"\$")
+    result = run(f"/interface/lte/esim/add {args}", timeout=60.0)
+    for value in (activation_code, confirmation_code):
+        if value:
+            result = result.replace(value.replace("$", r"\$"), "[redacted]").replace(value, "[redacted]")
+    return result or "eSIM profile added."
