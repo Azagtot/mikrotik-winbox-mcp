@@ -181,7 +181,7 @@ class HardeningTests(unittest.TestCase):
         )
         from mikrotik_winbox_mcp.vendor.winbox_file_client import (
             ConnectionError_ as FileConnErr,
-            WinboxFileClient,
+            WinboxTerminalClient as FileTerminalClient,
         )
 
         with patch.dict("os.environ", {}, clear=False):
@@ -190,7 +190,7 @@ class HardeningTests(unittest.TestCase):
                 with self.assertRaisesRegex(TermConnErr, "legacy MD5 fallback"):
                     tc.authenticate("admin", "pw")
 
-            fc = WinboxFileClient("192.0.2.1", 8291, "admin", "pw")
+            fc = FileTerminalClient("192.0.2.1", 8291)
             with patch.object(fc, "_ec_srp5_authenticate", side_effect=FileConnErr("No response")):
                 with self.assertRaisesRegex(FileConnErr, "legacy MD5 fallback"):
                     fc.authenticate("admin", "pw")
