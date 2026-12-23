@@ -195,6 +195,29 @@ class HardeningTests(unittest.TestCase):
                 with self.assertRaisesRegex(FileConnErr, "legacy MD5 fallback"):
                     fc.authenticate("admin", "pw")
 
+    def test_ros6_command_normalization(self):
+        from mikrotik_winbox_mcp.session import _ros6_normalize_command
+
+        self.assertEqual(
+            _ros6_normalize_command("/system/identity/print without-paging"),
+            "/system identity print without-paging",
+        )
+        self.assertEqual(
+            _ros6_normalize_command('/ip/firewall/filter/print where comment="a/b"'),
+            '/ip firewall filter print where comment="a/b"',
+        )
+        self.assertEqual(
+            _ros6_normalize_command("/ping 1.1.1.1 count=2"),
+            "/ping 1.1.1.1 count=2",
+        )
+
+    def test_redact_url_query_secrets(self):
+        sample = 'url="https://example.org/heartbeat?node=home&key=supersecret123&mode=1"'
+        out = redact_secrets(sample)
+        self.assertNotIn("supersecret123", out)
+        self.assertIn("key=[REDACTED]", out)
+        self.assertIn("node=home", out)
+
 
 if __name__ == "__main__":
     unittest.main()

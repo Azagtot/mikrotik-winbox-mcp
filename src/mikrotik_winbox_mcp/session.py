@@ -40,6 +40,17 @@ _PROMPT_LINE_RE = re.compile(r"\[[^\]\n]*@[^\]\n]*\][^\n>]*>[^\n]*")
 _PROMPT_END_RE = re.compile(r"\[[^\]\n]*@[^\]\n]*\][^\n>]*>\s*\Z")
 
 
+def _ros6_normalize_command(command: str) -> str:
+    """Convert leading slash-separated RouterOS 7 path tokens to space-separated ROS 6 syntax."""
+    if not command.startswith("/"):
+        return command
+    # Split only the first whitespace-delimited token (the command path itself).
+    parts = command.split(None, 1)
+    head = parts[0]
+    if "/" not in head[1:]:
+        return command
+    norm_head = "/" + head[1:].replace("/", " ")
+    return f"{norm_head} {parts[1]}" if len(parts) > 1 else norm_head
 def _strip_ansi(text: str) -> str:
     return _ANSI_RE.sub("", text)
 
@@ -125,6 +136,7 @@ class WinboxSession:
         self.command_timeout = command_timeout
         self._lock = threading.RLock()
         self._client: Optional[WinboxTerminalClient] = None
+        self.ros_major: Optional[int] = None
         from .safe_mode import SafeMode
         self.safe = SafeMode(self)
 
@@ -155,6 +167,7 @@ class WinboxSession:
             client.send_ready_signal()
             self._client = client
             self._drain_initial_locked(timeout=8.0)
+            self._detect_ros_major_locked()
         except Exception:
             try:
                 client.close()
@@ -175,6 +188,17 @@ class WinboxSession:
                 text = _normalize_text(bytes(buf))
                 if _PROMPT_END_RE.search(text.rstrip()):
                     return
+
+    def _detect_ros_major_locked(self) -> None:
+        if self.ros_major is not None or self._client is None:
+            return
+        try:
+            out = self._run_locked("/system resource print", timeout=8.0)
+            match = re.search(r"^\s*version:\s*(\d+)\.", out, re.M)
+            if match:
+                self.ros_major = int(match.group(1))
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------ core
     def run(self, command: str, timeout: Optional[float] = None) -> str:
@@ -222,6 +246,8 @@ class WinboxSession:
         if client is None:
             raise WinboxError("Not connected")
         command_lines = [line.rstrip("\r") for line in command.split("\n") if line.strip()]
+        if self.ros_major == 6:
+            command_lines = [_ros6_normalize_command(line) for line in command_lines]
         marker = f"__MCP_DONE_{secrets.token_hex(4)}__"
         marker_cmd = f':put "{marker}"'
         payload = "".join(f"{line}\r" for line in command_lines) + f"{marker_cmd}\r"

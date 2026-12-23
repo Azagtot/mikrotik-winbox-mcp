@@ -31,6 +31,11 @@ _COLON_RE = re.compile(
     rf'(?im)^([ \t]*(?:{"|".join(re.escape(k) for k in _SECRET_KEYS)}):[ \t]+)(\S.*)$'
 )
 
+# Matches secret-bearing URL query parameters such as ?key=abc or &token=xyz
+_QUERY_RE = re.compile(
+    r'(?i)([?&](?:key|token|api_key|apikey|secret|password)=)([^&\s"\']+)'
+)
+
 
 def redact_secrets(text: str) -> str:
     """Redact common RouterOS credential/secret fields from CLI output."""
@@ -51,4 +56,5 @@ def redact_secrets(text: str) -> str:
 
     out = _KV_RE.sub(_replace_kv, text)
     out = _COLON_RE.sub(_replace_colon, out)
+    out = _QUERY_RE.sub(r"\1[REDACTED]", out)
     return out
