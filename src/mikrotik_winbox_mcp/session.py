@@ -40,17 +40,23 @@ _PROMPT_LINE_RE = re.compile(r"\[[^\]\n]*@[^\]\n]*\][^\n>]*>[^\n]*")
 _PROMPT_END_RE = re.compile(r"\[[^\]\n]*@[^\]\n]*\][^\n>]*>\s*\Z")
 
 
+_BRACKET_PATH_RE = re.compile(r"\[(/[^\s;\]]+)")
+
+
 def _ros6_normalize_command(command: str) -> str:
-    """Convert leading slash-separated RouterOS 7 path tokens to space-separated ROS 6 syntax."""
-    if not command.startswith("/"):
-        return command
-    # Split only the first whitespace-delimited token (the command path itself).
-    parts = command.split(None, 1)
-    head = parts[0]
-    if "/" not in head[1:]:
-        return command
-    norm_head = "/" + head[1:].replace("/", " ")
-    return f"{norm_head} {parts[1]}" if len(parts) > 1 else norm_head
+    """Convert slash-separated RouterOS 7 path tokens to space-separated ROS 6 syntax."""
+    if command.startswith("/"):
+        parts = command.split(None, 1)
+        head = parts[0]
+        if "/" in head[1:]:
+            norm_head = "/" + head[1:].replace("/", " ")
+            command = f"{norm_head} {parts[1]}" if len(parts) > 1 else norm_head
+    if "[/" in command:
+        command = _BRACKET_PATH_RE.sub(
+            lambda m: "[/" + m.group(1)[1:].replace("/", " ") if "/" in m.group(1)[1:] else m.group(0),
+            command,
+        )
+    return command
 def _strip_ansi(text: str) -> str:
     return _ANSI_RE.sub("", text)
 
@@ -106,7 +112,7 @@ def _clean_output(raw: bytes, command_lines: list[str], marker: str) -> str:
             line = prefix
         cleaned.append(line.rstrip())
 
-    while cleaned and not cleaned[0].strip():
+    while cleaned and cleaned[0].strip() in ("", "/"):
         cleaned.pop(0)
     while cleaned and not cleaned[-1].strip():
         cleaned.pop()
@@ -148,6 +154,7 @@ class WinboxSession:
             except Exception:
                 pass
             self._client = None
+        self.ros_major = None
 
     def close(self) -> None:
         with self._lock:

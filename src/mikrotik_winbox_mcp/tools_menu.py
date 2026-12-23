@@ -4,6 +4,7 @@ import re
 
 from mcp.server.mcpserver.exceptions import ToolError
 
+from . import core
 from .core import (
     attrs_to_args,
     find_where,
@@ -142,8 +143,13 @@ def menu_export(
         command = f"{base}/export"
     else:
         command = "/export"
+    ros_major = getattr(core.get_session(), "ros_major", None)
     flags: list[str] = []
-    if show_sensitive:
+    if ros_major == 6:
+        # RouterOS 6 exports secrets by default; hide-sensitive is required to suppress them.
+        if not show_sensitive:
+            flags.append("hide-sensitive")
+    elif show_sensitive:
         flags.append("show-sensitive")
     if verbose:
         flags.append("verbose")
@@ -186,5 +192,8 @@ def run_command(
     if not allow_changes and not _READ_QUERY.fullmatch(command):
         raise ToolError('Only simple print/export queries are allowed without allow_changes=true. '
                         'Use menu_print for filtered queries.')
+    if not allow_changes and re.search(r"\bexport\b", command) and "hide-sensitive" not in command:
+        if getattr(core.get_session(), "ros_major", None) == 6:
+            command += " hide-sensitive"
     timeout = max(5, min(int(timeout), 300))
     return run(command, timeout=float(timeout))

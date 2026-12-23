@@ -6,14 +6,15 @@ from typing import Literal
 
 from mcp.server.mcpserver.exceptions import ToolError
 
+from . import core
 from .core import multi, multi_optional, require_confirm, ros_value, run, server
 
 
 @server.tool()
 def detect_internet_status() -> str:
     """Read native RouterOS Detect Internet settings and interface states, not a ping test."""
-    return multi([('Settings', '/interface/detect-internet/print'),
-                  ('States', '/interface/detect-internet/state/print without-paging')])
+    return multi_optional([('Settings', '/interface/detect-internet/print'),
+                           ('States', '/interface/detect-internet/state/print without-paging')])
 
 
 @server.tool()
@@ -115,13 +116,29 @@ def routes() -> str:
 @server.tool()
 def routing_rules() -> str:
     """Show routing rules (policy routing)."""
-    return run("/routing/rule/print detail without-paging")
+    if getattr(core.get_session(), "ros_major", None) == 6:
+        return run("/ip route rule print detail without-paging")
+    try:
+        return run("/routing/rule/print detail without-paging")
+    except ToolError as exc:
+        msg = str(exc).lower()
+        if any(k in msg for k in ("bad command name rule", "no such command", "expected command name")):
+            return run("/ip route rule print detail without-paging")
+        raise
 
 
 @server.tool()
 def routing_tables() -> str:
     """Show routing tables."""
-    return run("/routing/table/print detail without-paging")
+    if getattr(core.get_session(), "ros_major", None) == 6:
+        return "(not supported on RouterOS 6; routing tables use routing-mark in /ip route)"
+    try:
+        return run("/routing/table/print detail without-paging")
+    except ToolError as exc:
+        msg = str(exc).lower()
+        if any(k in msg for k in ("bad command name table", "no such command", "expected command name")):
+            return "(not supported on RouterOS 6; routing tables use routing-mark in /ip route)"
+        raise
 
 
 @server.tool()

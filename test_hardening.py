@@ -218,6 +218,71 @@ class HardeningTests(unittest.TestCase):
         self.assertIn("key=[REDACTED]", out)
         self.assertIn("node=home", out)
 
+    def test_ros6_bracket_script_normalization(self):
+        from mikrotik_winbox_mcp.session import _ros6_normalize_command
+
+        cmd = '{ :local ids [/ip/kid-control/device/find where mac-address=AA:BB:CC:DD:EE:FF]; /ip/kid-control/device/remove $ids }'
+        norm = _ros6_normalize_command(cmd)
+        self.assertIn("[/ip kid-control device find where", norm)
+
+    def test_ros6_vs_ros7_menu_export_sensitivity(self):
+        from mikrotik_winbox_mcp import tools_menu
+
+        seen = []
+        sess6 = unittest.mock.MagicMock(ros_major=6)
+        with patch.object(tools_menu.core, "get_session", return_value=sess6):
+            with patch.object(tools_menu, "run", side_effect=lambda cmd, timeout=45.0: seen.append(cmd) or ""):
+                tools_menu.menu_export("/ip/dns")
+                tools_menu.menu_export("/ip/dns", show_sensitive=True)
+        self.assertEqual(seen[0], "/ip/dns/export hide-sensitive")
+        self.assertEqual(seen[1], "/ip/dns/export")
+
+        seen.clear()
+        sess7 = unittest.mock.MagicMock(ros_major=7)
+        with patch.object(tools_menu.core, "get_session", return_value=sess7):
+            with patch.object(tools_menu, "run", side_effect=lambda cmd, timeout=45.0: seen.append(cmd) or ""):
+                tools_menu.menu_export("/ip/dns")
+                tools_menu.menu_export("/ip/dns", show_sensitive=True)
+        self.assertEqual(seen[0], "/ip/dns/export")
+        self.assertEqual(seen[1], "/ip/dns/export show-sensitive")
+
+    def test_ros6_vs_ros7_routing_tools(self):
+        sess6 = unittest.mock.MagicMock(ros_major=6)
+        seen = []
+        with patch.object(tools_network.core, "get_session", return_value=sess6):
+            with patch.object(tools_network, "run", side_effect=lambda cmd: seen.append(cmd) or ""):
+                tools_network.routing_rules()
+                tables6 = tools_network.routing_tables()
+        self.assertEqual(seen, ["/ip route rule print detail without-paging"])
+        self.assertIn("not supported on RouterOS 6", tables6)
+
+        sess7 = unittest.mock.MagicMock(ros_major=7)
+        seen.clear()
+        with patch.object(tools_network.core, "get_session", return_value=sess7):
+            with patch.object(tools_network, "run", side_effect=lambda cmd: seen.append(cmd) or ""):
+                tools_network.routing_rules()
+                tools_network.routing_tables()
+        self.assertEqual(seen, ["/routing/rule/print detail without-paging", "/routing/table/print detail without-paging"])
+
+    def test_1password_op_map_resolution(self):
+        env = {
+            "MIKROTIK_OP_MAP": '{"192.168.10.1": "op://Personal/Home/password", "10.0.0.1:8292": "op://Work/Edge/password"}',
+            "MIKROTIK_OP_REF": "op://Default/Item/password",
+        }
+        with patch.dict("os.environ", env, clear=False):
+            self.assertEqual(
+                auth.lookup_1password_ref(auth.Endpoint("192.168.10.1", 8291, "andrey")),
+                "op://Personal/Home/password",
+            )
+            self.assertEqual(
+                auth.lookup_1password_ref(auth.Endpoint("10.0.0.1", 8292, "admin")),
+                "op://Work/Edge/password",
+            )
+            self.assertEqual(
+                auth.lookup_1password_ref(auth.Endpoint("192.168.20.1", 8291, "admin")),
+                "op://Default/Item/password",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

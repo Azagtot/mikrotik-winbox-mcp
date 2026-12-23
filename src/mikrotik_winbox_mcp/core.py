@@ -228,7 +228,11 @@ def multi_optional(
             output = run(command, timeout=timeout)
         except ToolError as exc:
             message = str(exc).lower()
-            if message.startswith(('routeros: bad command name', 'routeros: no such command')):
+            if message.startswith((
+                'routeros: bad command name',
+                'routeros: no such command',
+                'routeros: expected command name',
+            )):
                 continue
             raise ToolError(f'{title}: {exc}') from exc
         if not skip_empty or output.strip():

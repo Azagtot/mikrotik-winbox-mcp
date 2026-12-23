@@ -85,9 +85,29 @@ def read_1password_ref(ref: str) -> str:
     return password
 
 
+def lookup_1password_ref(endpoint: Endpoint) -> str | None:
+    """Find a matching op:// reference from MIKROTIK_OP_MAP (per-host) or MIKROTIK_OP_REF."""
+    import json
+
+    raw_map = os.getenv('MIKROTIK_OP_MAP', '').strip()
+    if raw_map:
+        try:
+            mapping = json.loads(raw_map)
+        except ValueError:
+            raise ToolError('MIKROTIK_OP_MAP must be valid JSON mapping host or host:port to op:// reference.') from None
+        if not isinstance(mapping, dict):
+            raise ToolError('MIKROTIK_OP_MAP must be a JSON object.')
+        lowered = {str(k).strip().lower(): v for k, v in mapping.items()}
+        for key in (f'{endpoint.host}:{endpoint.port}', endpoint.host):
+            if key in lowered and lowered[key]:
+                return str(lowered[key]).strip()
+    op_ref = os.getenv('MIKROTIK_OP_REF', '').strip()
+    return op_ref or None
+
+
 def credential(endpoint: Endpoint, operation: str, password: str | None = None):
     if operation == 'get':
-        op_ref = os.getenv('MIKROTIK_OP_REF', '').strip()
+        op_ref = lookup_1password_ref(endpoint)
         if op_ref:
             return read_1password_ref(op_ref)
     try:

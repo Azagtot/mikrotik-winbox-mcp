@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from .core import find_where, multi, require_confirm, ros_value, run, server
+from .core import find_where, multi, multi_optional, require_confirm, ros_value, run, server
 
 
 @server.tool()
@@ -21,13 +21,13 @@ def system_info() -> str:
 @server.tool()
 def system_health() -> str:
     """Show hardware health readings (temperature, voltage, etc.)."""
-    return run("/system/health/print without-paging")
+    return multi_optional([("Health", "/system/health/print without-paging")])
 
 
 @server.tool()
 def system_clock() -> str:
     """Show system time and NTP client/server configuration."""
-    return multi(
+    return multi_optional(
         [
             ("Clock", "/system/clock/print without-paging"),
             ("NTP client", "/system/ntp/client/print without-paging"),
