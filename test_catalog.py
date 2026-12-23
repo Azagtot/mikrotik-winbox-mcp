@@ -16,7 +16,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
     async def test_every_action_routes_once(self):
         catalog = await server.catalog()
         for group, actions in GROUPS.items():
-            schema = catalog.tools[group].input_schema
+            schema = catalog.tools[group].parameters
             Draft202012Validator.check_schema(schema)
             for action, name in actions.items():
                 with self.subTest(group=group, action=action):
@@ -39,6 +39,30 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
                 await server.call_tool(group, params)
             self.assertNotIn('secret', str(err.exception))
         session.assert_not_called()
+
+    async def test_sdk_registry_matches_discovery(self):
+        registered = server._tool_manager
+        self.assertEqual({tool.name for tool in registered.list_tools()}, set(GROUPS))
+        self.assertIsNone(registered.get_tool('router_list'))
+        for group in GROUPS:
+            self.assertIn('action', server._tool_input_schema(group)['properties'])
+        result = await registered.call_tool('router', {'action': 'list'}, None, convert_result=True)
+        self.assertFalse(result.is_error)
+
+    async def test_call_before_discovery_stdio(self):
+        params = StdioServerParameters(command=sys.executable, args=['-m', 'mikrotik_winbox_mcp.server'],
+                                       env={'MIKROTIK_READ_ONLY': 'false', 'MIKROTIK_PASSWORD': ''})
+        async with stdio_client(params) as streams, ClientSession(*streams) as client:
+            await client.initialize()
+            result = await client.call_tool('router', {'action': 'list'})
+            self.assertFalse(result.is_error)
+            self.assertEqual(result.content[0].text, '{}')
+            tools = {t.name: t.input_schema for t in (await client.list_tools()).tools}
+            self.assertEqual(set(tools), set(GROUPS))
+            self.assertIn('safe_mode_enable', tools['router']['properties']['action']['enum'])
+            result = await client.call_tool('router', {'action': 'list'})
+            self.assertFalse(result.is_error)
+            self.assertTrue((await client.call_tool('router_list', {})).is_error)
 
     async def test_read_only_stdio(self):
         params = StdioServerParameters(command=sys.executable, args=['-m', 'mikrotik_winbox_mcp.server'],

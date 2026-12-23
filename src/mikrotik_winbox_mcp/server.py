@@ -22,6 +22,9 @@ from .core import close_session, server
 from .routers import manager
 from .session import WinboxError
 
+# Populate the SDK registry before any schema lookup, even when clients cache tools/list.
+server.register_groups()
+
 
 def main() -> None:
     try:

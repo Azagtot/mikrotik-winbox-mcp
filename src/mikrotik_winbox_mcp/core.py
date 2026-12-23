@@ -31,28 +31,25 @@ system_update_check vulnerability_scan wireless_overview wifi_overview capsman_o
 
 
 class RouterServer(MCPServer):
-    _catalog = None
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.handlers = []
+
+    def register_groups(self):
+        from .catalog import Catalog, read_only_setting
+        self._catalog = Catalog(self.handlers, _READ_ONLY, read_only_setting())
+        from mcp.server.mcpserver.tools.tool_manager import ToolManager
+        self._tool_manager = ToolManager(tools=list(self._catalog.tools.values()))
 
     async def catalog(self):
-        if self._catalog is None:
-            from .catalog import Catalog, read_only_setting
-            self._catalog = Catalog(await super().list_tools(), _READ_ONLY, read_only_setting())
         return self._catalog
 
-    async def list_tools(self):
-        return list((await self.catalog()).tools.values())
+    def tool(self, *, local=False):
+        from mcp.server.mcpserver.tools.base import Tool
 
-    def _tool_input_schema(self, name):
-        # The SDK's default lookup would expose the private handler schemas to middleware.
-        tool = self._catalog.tools.get(name) if self._catalog else None
-        return tool.input_schema if tool else None
-
-    async def call_tool(self, name, arguments, context=None):
-        operation, params = (await self.catalog()).resolve(name, arguments)
-        return await super().call_tool(operation, params, context)
-
-    def tool(self, *args, local=False, **kwargs):
-        register = super().tool(*args, **kwargs)
+        def register(fn):
+            self.handlers.append(Tool.from_function(fn))
+            return fn
         if local:
             return register
 

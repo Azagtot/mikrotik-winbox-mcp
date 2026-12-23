@@ -4,6 +4,23 @@ import os
 
 from jsonschema import Draft202012Validator
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.tools.base import Tool
+
+
+class GroupTool(Tool):
+    """Validate action-specific arguments before SDK coercion can drop unknown fields."""
+    async def run(self, arguments, context, convert_result=False):
+        return await self.fn(arguments, context, convert_result)
+
+
+def group_tool(group, description, schema, catalog):
+    async def dispatch(arguments: dict, context, convert_result: bool = False) -> str:
+        name, params = catalog.resolve(group, arguments)
+        return await catalog.handlers[name].run(params, context, convert_result=convert_result)
+
+    tool = GroupTool.from_function(dispatch, name=group, description=description)
+    tool.parameters = schema
+    return tool
 
 
 def prefixed(prefix, actions):
@@ -77,7 +94,7 @@ class Catalog:
         names = Counter(name for actions in GROUPS.values() for name in actions.values())
         if names != Counter(tool.name for tool in tools) or any(n != 1 for n in names.values()):
             raise RuntimeError('Each registered operation must appear exactly once in GROUPS')
-        original = {tool.name: tool for tool in tools}
+        self.handlers = {tool.name: tool for tool in tools}
         self.operations = {}
         self.tools = {}
         for group, actions in GROUPS.items():
@@ -87,7 +104,7 @@ class Catalog:
             for action, name in actions.items():
                 if read_only and name not in reads and name not in SESSION_ACTIONS:
                     continue
-                schema = original[name].input_schema
+                schema = self.handlers[name].parameters
                 props = dict(schema['properties'])
                 if read_only and name == 'router_connect':
                     props.pop('remember')
@@ -127,9 +144,7 @@ class Catalog:
             if 'allow_changes' in fields:
                 hint += ' Raw CLI changes require allow_changes=true instead.'
             description = hint + ' Actions (? optional): ' + '; '.join(descriptions)
-            self.tools[group] = original[actions[visible[0]]].model_copy(update={
-                'name': group, 'description': description, 'input_schema': public,
-            })
+            self.tools[group] = group_tool(group, description, public, self)
 
     def resolve(self, group, arguments):
         action = arguments.get('action')
