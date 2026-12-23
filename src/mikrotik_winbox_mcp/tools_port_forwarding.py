@@ -4,7 +4,11 @@ from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
 
-from .core import attrs_to_args, find_where, require_confirm, run, server
+from .core import attrs_to_args, find_where, require_confirm, run, server, validate_selector
+
+
+def _dstnat_find(where: str) -> str:
+    return find_where(f'chain="dstnat" and ({validate_selector(where)})')
 
 
 @server.tool()
@@ -60,36 +64,36 @@ def port_forward_add(
 
 @server.tool()
 def port_forward_set(where: str, attributes: dict[str, Any]) -> str:
-    """Update a port forwarding rule matched by where (e.g. comment='my rule')."""
+    """Update a dstnat port forwarding rule matched by where (e.g. comment='my rule')."""
     if not attributes:
         raise ToolError("attributes must not be empty")
-    out = run(f"/ip/firewall/nat/set {find_where(where)} {attrs_to_args(attributes)}")
+    out = run(f"/ip/firewall/nat/set {_dstnat_find(where)} {attrs_to_args(attributes)}")
     return out or "Port forwarding rule updated."
 
 
 @server.tool()
 def port_forward_remove(where: str, confirm: bool = False) -> str:
-    """Remove a port forwarding rule matched by where. Requires confirm=true."""
+    """Remove a dstnat port forwarding rule matched by where. Requires confirm=true."""
     require_confirm(confirm, f"remove port forwarding rule(s) matching {where}")
-    return run(f"/ip/firewall/nat/remove {find_where(where)}") or "Port forwarding rule removed."
+    return run(f"/ip/firewall/nat/remove {_dstnat_find(where)}") or "Port forwarding rule removed."
 
 
 @server.tool()
 def port_forward_enable(where: str) -> str:
-    """Enable a port forwarding rule matched by where."""
-    return run(f"/ip/firewall/nat/enable {find_where(where)}") or "Port forwarding rule enabled."
+    """Enable a dstnat port forwarding rule matched by where."""
+    return run(f"/ip/firewall/nat/enable {_dstnat_find(where)}") or "Port forwarding rule enabled."
 
 
 @server.tool()
 def port_forward_disable(where: str) -> str:
-    """Disable a port forwarding rule matched by where."""
-    return run(f"/ip/firewall/nat/disable {find_where(where)}") or "Port forwarding rule disabled."
+    """Disable a dstnat port forwarding rule matched by where."""
+    return run(f"/ip/firewall/nat/disable {_dstnat_find(where)}") or "Port forwarding rule disabled."
 
 
 @server.tool()
 def port_forward_reset_counters(where: str) -> str:
-    """Reset counters for a port forwarding rule matched by where."""
+    """Reset counters for a dstnat port forwarding rule matched by where."""
     return (
-        run(f"/ip/firewall/nat/reset-counters {find_where(where)}")
+        run(f"/ip/firewall/nat/reset-counters {_dstnat_find(where)}")
         or "Port forwarding rule counters reset."
     )

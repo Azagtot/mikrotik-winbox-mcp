@@ -16,6 +16,7 @@ import socket
 import secrets
 import struct
 import hashlib
+import os
 import sys
 import time
 import select
@@ -537,6 +538,12 @@ class WinboxTerminalClient:
                 raise
             err_msg = str(e)
             if "does not support EC-SRP5" in err_msg or "No response" in err_msg:
+                allow_legacy = os.getenv("MIKROTIK_ALLOW_LEGACY_AUTH", "false").strip().lower() in ("true", "1")
+                if not allow_legacy:
+                    raise ConnectionError_(
+                        "EC-SRP5 authentication failed or unsupported; refusing unencrypted legacy MD5 fallback "
+                        "(set MIKROTIK_ALLOW_LEGACY_AUTH=true only for RouterOS < 6.43)."
+                    ) from e
                 self.close()
                 self.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
                 self.socket.settimeout(self.timeout)

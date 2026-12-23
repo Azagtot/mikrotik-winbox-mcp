@@ -586,6 +586,12 @@ class WinboxTerminalClient:
                 raise  # Never downgrade a MAC connection to legacy TCP authentication.
             err_msg = str(e)
             if "does not support EC-SRP5" in err_msg or "No response" in err_msg:
+                allow_legacy = os.getenv("MIKROTIK_ALLOW_LEGACY_AUTH", "false").strip().lower() in ("true", "1")
+                if not allow_legacy:
+                    raise ConnectionError_(
+                        "EC-SRP5 authentication failed or unsupported; refusing unencrypted legacy MD5 fallback "
+                        "(set MIKROTIK_ALLOW_LEGACY_AUTH=true only for RouterOS < 6.43)."
+                    ) from e
                 # Old RouterOS — reconnect and try old auth
                 sys.stderr.write("EC-SRP5 not supported, trying old auth...\n")
                 self.close()

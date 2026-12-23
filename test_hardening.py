@@ -165,6 +165,36 @@ class HardeningTests(unittest.TestCase):
                     main()
                 serve.assert_not_called()
 
+    def test_port_forward_scopes_dstnat_chain(self):
+        from mikrotik_winbox_mcp import tools_port_forwarding
+
+        seen = []
+        with patch.object(tools_port_forwarding, "run", side_effect=lambda cmd: seen.append(cmd) or ""):
+            tools_port_forwarding.port_forward_remove('comment="ssh"', confirm=True)
+        self.assertEqual(len(seen), 1)
+        self.assertIn('chain="dstnat" and (comment="ssh")', seen[0])
+
+    def test_vendor_refuses_legacy_md5_fallback_by_default(self):
+        from mikrotik_winbox_mcp.vendor.winbox_terminal_client import (
+            ConnectionError_ as TermConnErr,
+            WinboxTerminalClient,
+        )
+        from mikrotik_winbox_mcp.vendor.winbox_file_client import (
+            ConnectionError_ as FileConnErr,
+            WinboxFileClient,
+        )
+
+        with patch.dict("os.environ", {}, clear=False):
+            tc = WinboxTerminalClient("192.0.2.1", 8291)
+            with patch.object(tc, "_ec_srp5_authenticate", side_effect=TermConnErr("No response")):
+                with self.assertRaisesRegex(TermConnErr, "legacy MD5 fallback"):
+                    tc.authenticate("admin", "pw")
+
+            fc = WinboxFileClient("192.0.2.1", 8291, "admin", "pw")
+            with patch.object(fc, "_ec_srp5_authenticate", side_effect=FileConnErr("No response")):
+                with self.assertRaisesRegex(FileConnErr, "legacy MD5 fallback"):
+                    fc.authenticate("admin", "pw")
+
 
 if __name__ == "__main__":
     unittest.main()
